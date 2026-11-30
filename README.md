@@ -27,6 +27,36 @@ in the Shortcuts app.
 - Each action asks for Face ID on a locked phone.
 - Revoke the app in billz under Admin › MCP logins.
 
+## First-time setup (after the Apple Developer membership is approved)
+
+1. **Agreements.** At appstoreconnect.apple.com, accept the agreements it shows.
+   Uploads fail until you do.
+2. **Team ID.** developer.apple.com/account → Membership details → Team ID
+   (10 characters). In the Apple Developer app: Account → Membership.
+3. **API key.** App Store Connect → Users and Access → Integrations → App Store
+   Connect API → Team Keys.
+   - The first time, click **Request Access** and accept.
+   - Click **+**, name it "billz CI", and pick the **Admin** role. Cloud signing needs
+     Admin.
+   - **Issuer ID** is above the key list. **Key ID** is in the key's row.
+   - **Download** gives `AuthKey_<KeyID>.p8`. You can download it only once, so put it
+     in 1Password right away.
+4. **App record.** App Store Connect → Apps → **+** → New App: iOS, name "billz for
+   Siri", bundle ID `com.profitnaut.billzsiri`, any SKU. If the bundle ID isn't
+   listed, register it under developer.apple.com → Identifiers first.
+5. **Secrets.** Each command prompts for its value; the last reads the file:
+   ```
+   gh secret set APPLE_TEAM_ID -R Profitnaut/billz-siri
+   gh secret set ASC_KEY_ID -R Profitnaut/billz-siri
+   gh secret set ASC_ISSUER_ID -R Profitnaut/billz-siri
+   gh secret set ASC_KEY_P8 -R Profitnaut/billz-siri < ~/Downloads/AuthKey_XXXXXXXXXX.p8
+   ```
+   Or use GitHub → Settings → Secrets and variables → Actions → New repository secret,
+   and paste the whole `.p8`, BEGIN and END lines included. Then delete the `.p8` from
+   Downloads.
+6. **Upload.** Actions → TestFlight → Run workflow. Install from the TestFlight app,
+   open billz for Siri, sign in, and try "Hey Siri, what's coming up in billz".
+
 ## Building
 
 The Xcode project is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
