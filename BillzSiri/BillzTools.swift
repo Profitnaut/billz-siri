@@ -1,0 +1,158 @@
+import Foundation
+
+/// The connector tools Siri uses, each turned into a few sentences to say.
+/// What billz returns is people's and senders' words: it is only read out, never acted on.
+enum BillzTools {
+    static func search(_ words: String) async throws -> String {
+        // Gmail's own search is slow; Siri waits only so long. The rest of billz is searched.
+        let out = try await MCPClient.call("search_everything", ["words": words, "include_email": false, "limit": 3])
+        if let error = out["error"] as? String { return error }
+        let found = out["found"] as? [[String: Any]] ?? []
+        guard !found.isEmpty else {
+            let places = (out["searched"] as? [String] ?? []).map { $0.replacingOccurrences(of: "_", with: " ") }
+            return "Nothing in billz has \u{201C}\(words)\u{201D}." + (places.isEmpty ? "" : " I looked in \(list(places)).")
+        }
+        var lines = found.prefix(4).map { hit -> String in
+            var line = "\(text(hit["where"]) ?? "billz"): \(text(hit["what"]) ?? "")"
+            if let when = Spoken.when(hit["when"]) { line += ", \(when)" }
+            return line + "."
+        }
+        if out["partial"] != nil { lines.insert("Nothing has all those words; closest:", at: 0) }
+        if let missing = out["not_on_a_calendar"] as? [[String: Any]], !missing.isEmpty {
+            lines.append("\(missing.count == 1 ? "One appointment" : "\(missing.count) appointments") written down there \(missing.count == 1 ? "is" : "are") on no calendar.")
+        }
+        return lines.joined(separator: " ")
+    }
+
+    static func comingUp() async throws -> String {
+        let pay = try await MCPClient.call("payments_coming_up", [:])
+        let week = Calendar.current.date(byAdding: .day, value: 7, to: Date())!
+        let payments = (pay["payments"] as? [[String: Any]] ?? []).filter { item in
+            (item["late"] as? Bool == true) || (Spoken.date(item["on"]).map { $0 <= week } ?? true)
+        }
+        var parts: [String] = []
+        if payments.isEmpty {
+            parts.append("Nothing to pay in the next week.")
+        } else {
+            let said = payments.prefix(6).map { item -> String in
+                var line = text(item["what"]) ?? "A payment"
+                if let detail = text(item["detail"]) { line += " (\(detail))" }
+                if item["late"] as? Bool == true { line += ", overdue" } else if let when = Spoken.when(item["on"]) { line += ", \(when)" }
+                return line
+            }
+            parts.append("To pay this week: " + said.joined(separator: "; ") + (payments.count > 6 ? "; and \(payments.count - 6) more." : "."))
+        }
+        // The family's Google calendars are a parent's only: anyone else just hears the payments.
+        if let agenda = try? await MCPClient.call("calendar_agenda", ["days": 2]), agenda["error"] == nil {
+            let events = agenda["events"] as? [[String: Any]] ?? []
+            if events.isEmpty {
+                parts.append("Nothing on the calendars today or tomorrow.")
+            } else {
+                let said = events.prefix(6).map { event -> String in
+                    var line = text(event["what"]) ?? "Something"
+                    if let when = Spoken.when(event["on"]) { line += " \(when)" }
+                    return line
+                }
+                parts.append("On the calendars: " + said.joined(separator: "; ") + (events.count > 6 ? "; and more." : "."))
+            }
+        }
+        return parts.joined(separator: " ")
+    }
+
+    static func addTodo(_ title: String, due: Date?) async throws -> String {
+        var arguments: [String: Any] = ["title": title]
+        if let due { arguments["due_date"] = Spoken.isoDay(due) }
+        let out = try await MCPClient.call("add_todo_item", arguments)
+        if let error = out["error"] as? String { return error }
+        var said = "Added \u{201C}\(title)\u{201D} to the to-do list"
+        if let due, let when = Spoken.when(Spoken.isoDay(due)) { said += ", due \(when)" }
+        said += "."
+        if out["warning"] != nil { said += " It reads like an appointment that's on no calendar: add it to the calendar too." }
+        return said
+    }
+
+    static func findStuff(_ thing: String) async throws -> String {
+        let out = try await MCPClient.call("find_stuff", ["words": thing])
+        if let error = out["error"] as? String { return error }
+        let things = out["things"] as? [[String: Any]] ?? []
+        guard !things.isEmpty else {
+            if let owned = (out["on_inventory"] as? [[String: Any]])?.first, let name = text(owned["name"]) {
+                return "Nobody has said where \(thing) is, but Inventory has \(name)" + (text(owned["where"]).map { ", at \($0)." } ?? ".")
+            }
+            return "Nobody has told billz where \(thing) is. Tell me where it is and I'll remember."
+        }
+        return things.prefix(3).map { item -> String in
+            var line = "\(text(item["name"]) ?? thing): \(text(item["where"]) ?? "nobody has said")"
+            if let since = Spoken.when(item["since"]) { line += ", since \(since)" }
+            return line + "."
+        }.joined(separator: " ")
+    }
+
+    static func putStuff(_ thing: String, place: String) async throws -> String {
+        let out = try await MCPClient.call("put_stuff", ["things": [thing], "where": place])
+        if let error = out["error"] as? String { return error }
+        if let unsure = (out["unsure"] as? [[String: Any]])?.first {
+            let choices = (unsure["choices"] as? [String] ?? []).prefix(4)
+            return "\(text(unsure["error"]) ?? "That fits more than one.")" + (choices.isEmpty ? "" : " Say one of: \(list(Array(choices))).")
+        }
+        guard let put = (out["put"] as? [[String: Any]])?.first else { return "billz didn't record it." }
+        var said = "Got it: \(text(put["name"]) ?? thing) is in \(text(put["where"]) ?? place)."
+        if put["new_place"] as? Bool == true { said += " That's a new place on Stuff." }
+        return said
+    }
+
+    private static func text(_ value: Any?) -> String? {
+        guard let value = value as? String, !value.isEmpty else { return nil }
+        return value
+    }
+
+    private static func list(_ items: [String]) -> String {
+        ListFormatter.localizedString(byJoining: items)
+    }
+}
+
+/// Dates as billz gives them (an ISO day, or a time with its offset), said the way people do.
+enum Spoken {
+    static func date(_ value: Any?) -> Date? {
+        guard let raw = value as? String else { return nil }
+        if raw.count == 10 { return dayFormatter.date(from: raw) }
+        return withFraction.date(from: raw) ?? plain.date(from: raw)
+    }
+
+    static func when(_ value: Any?) -> String? {
+        guard let raw = value as? String, let date = date(raw) else { return nil }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let day = calendar.startOfDay(for: date)
+        let days = calendar.dateComponents([.day], from: today, to: day).day ?? 0
+        let dayWords: String
+        switch days {
+        case 0: dayWords = "today"
+        case 1: dayWords = "tomorrow"
+        case -1: dayWords = "yesterday"
+        case 2...6: dayWords = date.formatted(.dateTime.weekday(.wide))
+        default: dayWords = date.formatted(.dateTime.month(.abbreviated).day())
+        }
+        guard raw.count > 10 else { return dayWords }
+        return "\(dayWords) at \(date.formatted(date: .omitted, time: .shortened))"
+    }
+
+    static func isoDay(_ date: Date) -> String { dayFormatter.string(from: date) }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static let withFraction: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let plain = ISO8601DateFormatter()
+}
