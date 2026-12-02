@@ -31,32 +31,93 @@ enum BillzTools {
             (item["late"] as? Bool == true) || (Spoken.date(item["on"]).map { $0 <= week } ?? true)
         }
         var parts: [String] = []
-        if payments.isEmpty {
-            parts.append("Nothing to pay in the next week.")
-        } else {
-            let said = payments.prefix(6).map { item -> String in
-                var line = text(item["what"]) ?? "A payment"
-                if let detail = text(item["detail"]) { line += " (\(detail))" }
-                if item["late"] as? Bool == true { line += ", overdue" } else if let when = Spoken.when(item["on"]) { line += ", \(when)" }
-                return line
-            }
-            parts.append("To pay this week: " + said.joined(separator: "; ") + (payments.count > 6 ? "; and \(payments.count - 6) more." : "."))
+        if payments.isEmpty { parts.append("Nothing to pay this week.") }
+        // Grouped by day, so each date is said once: "Due Sunday: the auto loan, $804.12."
+        var days: [(day: String, items: [String])] = []
+        for item in payments.prefix(8) {
+            let day = item["late"] as? Bool == true ? "Overdue" : "Due \(Spoken.when(item["on"]) ?? "soon")"
+            if let i = days.firstIndex(where: { $0.day == day }) { days[i].items.append(payment(item)) }
+            else { days.append((day, [payment(item)])) }
         }
+        for (day, items) in days { parts.append("\(day): \(items.joined(separator: "; and ")).") }
+        if payments.count > 8 { parts.append("And \(payments.count - 8) more.") }
+
         // The family's Google calendars are a parent's only: anyone else just hears the payments.
         if let agenda = try? await MCPClient.call("calendar_agenda", ["days": 2]), agenda["error"] == nil {
             let events = agenda["events"] as? [[String: Any]] ?? []
-            if events.isEmpty {
-                parts.append("Nothing on the calendars today or tomorrow.")
-            } else {
-                let said = events.prefix(6).map { event -> String in
-                    var line = text(event["what"]) ?? "Something"
-                    if let when = Spoken.when(event["on"]) { line += " \(when)" }
-                    return line
+            if events.isEmpty { parts.append("Nothing on the calendars today or tomorrow.") }
+            // One mention per title a day, with each start time: the same event on two
+            // calendars, or a run of "Work Meetings", is said once.
+            var order: [String] = []
+            var titles: [String: [String]] = [:]
+            var starts: [String: [String: [String]]] = [:]
+            for event in events {
+                let day = Spoken.when(event["on"]) ?? "soon"
+                let title = text(event["what"]) ?? "Something"
+                if titles[day] == nil { order.append(day); titles[day] = []; starts[day] = [:] }
+                if !titles[day]!.contains(title) { titles[day]!.append(title) }
+                if let at = start(text(event["hours"])), !starts[day]![title, default: []].contains(at) {
+                    starts[day]![title, default: []].append(at)
                 }
-                parts.append("On the calendars: " + said.joined(separator: "; ") + (events.count > 6 ? "; and more." : "."))
+            }
+            for (n, day) in order.enumerated() {
+                let all = titles[day]!
+                let said = all.prefix(8).map { title -> String in
+                    let at = starts[day]![title] ?? []
+                    return at.isEmpty ? title : "\(title) at \(list(at))"
+                }
+                let head = n == 0 ? "On the calendar \(day)" : day.prefix(1).uppercased() + day.dropFirst()
+                parts.append("\(head): " + said.joined(separator: "; ") + (all.count > 8 ? "; and \(all.count - 8) more." : "."))
             }
         }
         return parts.joined(separator: " ")
+    }
+
+    /// A payment as said aloud: "Citi Card, $29 minimum due" or "Dividend Solar Loan, $338.14, on autopay".
+    private static func payment(_ item: [String: Any]) -> String {
+        var line = name(text(item["what"]) ?? "A payment")
+        let segments = (text(item["detail"]) ?? "").components(separatedBy: " · ")
+        if let first = segments.first, first.contains("$") { line += ", " + money(first) }
+        if let autopay = segments.first(where: { $0.hasPrefix("autopay") }) {
+            let amount = autopay.split(separator: " ").first(where: { $0.hasPrefix("$") })
+            line += amount.map { ", autopay pays \(money(String($0)))" } ?? ", on autopay"
+        }
+        if let short = segments.first(where: { $0.contains("not enough") || $0.contains("short") }) {
+            line += ", " + money(short.replacingOccurrences(of: "···", with: "ending "))
+        }
+        return line
+    }
+
+    /// billz names an account after its bank and then its own name, which often starts
+    /// with the bank again ("Citi Citi Card"), and may end in its number: both are noise aloud.
+    static func name(_ raw: String) -> String {
+        var said = raw
+        if said.hasPrefix("Past due: ") { said.removeFirst("Past due: ".count) }
+        var words = said.split(separator: " ").map(String.init)
+        for n in stride(from: min(3, words.count / 2), through: 1, by: -1)
+        where Array(words[0..<n]) == Array(words[n..<(2 * n)]) {
+            words.removeFirst(n)
+            break
+        }
+        if words.count > 1, let last = words.last, last.allSatisfy(\.isNumber) { words.removeLast() }
+        return words.joined(separator: " ")
+    }
+
+    /// "$29.00" is said "twenty-nine dollars and zero cents": drop whole cents.
+    static func money(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(\$[\d,]+)\.00\b"#, with: "$1", options: .regularExpression)
+    }
+
+    /// The start of billz's hours ("9:30–10 am" → "9:30 am"), taking the end's am or pm when the start has none.
+    static func start(_ hours: String?) -> String? {
+        guard let hours, !hours.isEmpty else { return nil }
+        let ends = hours.components(separatedBy: "–")
+        var first = ends[0].trimmingCharacters(in: .whitespaces)
+        if !first.hasSuffix("am"), !first.hasSuffix("pm"),
+           let suffix = ["am", "pm"].first(where: { ends.last?.hasSuffix($0) == true }) {
+            first += " \(suffix)"
+        }
+        return first
     }
 
     static func addTodo(_ title: String, due: Date?) async throws -> String {
