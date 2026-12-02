@@ -20,6 +20,7 @@ struct ContentView: View {
                 Section {
                     if signedIn {
                         Label("Signed in to billz", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Button("Try it: what needs my attention") { run { try await BillzTools.attention() } }
                         Button("Try it: what's coming up") { run { try await BillzTools.comingUp() } }
                         Button("Sign out", role: .destructive) {
                             Task {
@@ -57,6 +58,7 @@ struct ContentView: View {
     }
 
     private static let phrases = [
+        "What needs my attention in billz",
         "What's coming up in billz",
         "Search billz",
         "Add a to-do in billz",

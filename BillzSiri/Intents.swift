@@ -29,6 +29,17 @@ struct ComingUp: AppIntent {
     }
 }
 
+struct WhatNeedsMe: AppIntent {
+    static let title: LocalizedStringResource = "What needs my attention"
+    static let description: IntentDescription? = IntentDescription("A short summary of the top of Attention: what's overdue, today, this week's payments, money warnings and anything urgent.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+        let said = try await BillzTools.attention()
+        return .result(value: said, dialog: "\(said)")
+    }
+}
+
 struct AddTodo: AppIntent {
     static let title: LocalizedStringResource = "Add a to-do"
     static let description: IntentDescription? = IntentDescription("Adds an item to the household to-do list.")
@@ -111,6 +122,12 @@ struct MarkPaid: AppIntent {
 /// Siri asks for the words, the to-do or the thing afterwards.
 struct BillzShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: WhatNeedsMe(), phrases: [
+            "What needs my attention in \(.applicationName)",
+            "Ask \(.applicationName) what needs my attention",
+            "Ask \(.applicationName) what's at the top of my attention",
+            "What's at the top of my attention in \(.applicationName)",
+        ], shortTitle: "What needs me", systemImageName: "exclamationmark.circle")
         AppShortcut(intent: ComingUp(), phrases: [
             "What's coming up in \(.applicationName)",
             "What's due in \(.applicationName)",
