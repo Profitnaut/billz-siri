@@ -73,6 +73,44 @@ enum BillzTools {
         return parts.joined(separator: " ")
     }
 
+    /// A payment billz is still waiting on, as Siri asks to confirm it.
+    struct Owed {
+        let key: String
+        let said: String
+    }
+
+    /// The payment billz lists that best fits what was said ("Home Depot", "the solar loan"):
+    /// the most of its words in the payment's name, a late one first, then the soonest.
+    static func findPayment(_ words: String) async throws -> Result<Owed, BillzError> {
+        let pay = try await MCPClient.call("payments_coming_up", [:])
+        if let error = pay["error"] as? String { return .failure(BillzError(message: error)) }
+        let filler: Set<String> = ["the", "my", "a", "an", "bill", "payment", "for", "on", "i", "paid", "to"]
+        let wanted = words.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init).filter { !filler.contains($0) }
+        let items = (pay["payments"] as? [[String: Any]] ?? []).filter { $0["kind"] as? String == "payment" }
+        let scored = items.compactMap { item -> (Int, [String: Any])? in
+            let name = name(text(item["what"]) ?? "").lowercased()
+            let hits = wanted.filter { name.contains($0) }.count
+            return hits > 0 ? (hits, item) : nil
+        }
+        guard let best = scored.max(by: { a, b in
+            if a.0 != b.0 { return a.0 < b.0 }
+            let lateA = a.1["late"] as? Bool == true, lateB = b.1["late"] as? Bool == true
+            if lateA != lateB { return !lateA }
+            return (text(a.1["on"]) ?? "") > (text(b.1["on"]) ?? "")
+        })?.1, let key = text(best["key"]) else {
+            return .failure(BillzError(message: "billz isn't waiting on a payment called \u{201C}\(words)\u{201D}."))
+        }
+        let when = best["late"] as? Bool == true ? "overdue" : Spoken.when(best["on"]).map { "due \($0)" } ?? ""
+        return .success(Owed(key: key, said: [payment(best), when].filter { !$0.isEmpty }.joined(separator: ", ")))
+    }
+
+    static func markPaid(_ owed: Owed) async throws -> String {
+        let out = try await MCPClient.call("mark_payment_paid", ["key": owed.key])
+        if let error = out["error"] as? String { return error }
+        return "Marked paid: \(owed.said). It's off the reminders now."
+    }
+
     /// A payment as said aloud: "Citi Card, $29 minimum due" or "Dividend Solar Loan, $338.14, on autopay".
     private static func payment(_ item: [String: Any]) -> String {
         var line = name(text(item["what"]) ?? "A payment")

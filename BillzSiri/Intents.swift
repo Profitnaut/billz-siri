@@ -85,6 +85,28 @@ struct PutStuff: AppIntent {
     }
 }
 
+struct MarkPaid: AppIntent {
+    static let title: LocalizedStringResource = "I paid a bill"
+    static let description: IntentDescription? = IntentDescription("Marks a payment billz is waiting on as paid, as Attention's Mark paid does, after saying which one.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Payment", requestValueDialog: "Which one did you pay?")
+    var payment: String
+
+    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+        switch try await BillzTools.findPayment(payment) {
+        case .failure(let error):
+            return .result(value: error.message, dialog: "\(error.message)")
+        case .success(let owed):
+            // Says which payment it found before changing anything: a near miss is only a "no" away.
+            try await requestConfirmation(result: .result(dialog: "Mark \(owed.said) as paid?"),
+                                          confirmationActionName: .set)
+            let said = try await BillzTools.markPaid(owed)
+            return .result(value: said, dialog: "\(said)")
+        }
+    }
+}
+
 /// The phrases Siri knows without any setup. Each must name the app ("billz").
 /// Siri asks for the words, the to-do or the thing afterwards.
 struct BillzShortcuts: AppShortcutsProvider {
@@ -110,5 +132,10 @@ struct BillzShortcuts: AppShortcutsProvider {
             "Tell \(.applicationName) where I put something",
             "Remember where I put something in \(.applicationName)",
         ], shortTitle: "I put something away", systemImageName: "archivebox")
+        AppShortcut(intent: MarkPaid(), phrases: [
+            "I paid a bill in \(.applicationName)",
+            "Mark a bill paid in \(.applicationName)",
+            "Tell \(.applicationName) I paid a bill",
+        ], shortTitle: "I paid a bill", systemImageName: "checkmark.circle")
     }
 }

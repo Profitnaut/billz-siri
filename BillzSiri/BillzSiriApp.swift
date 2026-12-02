@@ -62,6 +62,7 @@ struct ContentView: View {
         "Add a to-do in billz",
         "Find something in billz",
         "Tell billz where I put something",
+        "I paid a bill in billz",
     ]
 
     private func run(_ work: @escaping () async throws -> String) {
