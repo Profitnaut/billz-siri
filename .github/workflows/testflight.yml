@@ -41,6 +41,9 @@ jobs:
         run: xcodebuild -version
       - name: Generate the project
         run: brew install xcodegen && xcodegen generate
+      # Archived unsigned: a signed archive needs a development profile, which
+      # Apple makes only for a team with a registered device. The export signs
+      # it for distribution, which needs none.
       - name: Archive
         run: |
           set -o pipefail
@@ -50,6 +53,7 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/asc_key.p8" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
             archive 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
       - name: Upload to TestFlight
