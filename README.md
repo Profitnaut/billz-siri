@@ -6,6 +6,7 @@ one connector tool and reads the answer out.
 
 | Say | Tool |
 | --- | --- |
+| "What needs my attention in billz" | `get_attention` (a spoken summary: overdue, today, this week's payments, money warnings, urgent) |
 | "What's coming up in billz" | `payments_coming_up`, `calendar_agenda` |
 | "Search billz" | `search_everything` (not Gmail: too slow for Siri) |
 | "Add a to-do in billz" | `add_todo_item` |

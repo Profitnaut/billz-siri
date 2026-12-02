@@ -73,6 +73,88 @@ enum BillzTools {
         return parts.joined(separator: " ")
     }
 
+    /// The top of Attention, summed up to say in about half a minute: what's overdue, today,
+    /// this week's payments, money warnings and urgent suggestions. The rest stays on the page.
+    static func attention() async throws -> String {
+        let out = try await MCPClient.call("get_attention", [:])
+        if let error = out["error"] as? String { return error }
+        return attentionSummary(out)
+    }
+
+    static func attentionSummary(_ out: [String: Any]) -> String {
+        func items(_ section: String) -> [[String: Any]] { out[section] as? [[String: Any]] ?? [] }
+        var parts: [String] = []
+
+        let overdue = titles(items("act_now"))
+        if !overdue.isEmpty {
+            parts.append("\(overdue.count == 1 ? "One thing is" : "\(overdue.count) things are") overdue: \(some(overdue, 3)).")
+        }
+        let today = titles(items("today"))
+        if !today.isEmpty { parts.append("Today: \(some(today, 4)).") }
+
+        let week = Calendar.current.date(byAdding: .day, value: 7, to: Date())!
+        let payments = items("payments").filter { item in
+            (item["late"] as? Bool == true) || (Spoken.date(item["on"]).map { $0 <= week } ?? false)
+        }
+        if !payments.isEmpty {
+            let said = payments.prefix(3).map { item -> String in
+                let when = item["late"] as? Bool == true ? "overdue" : Spoken.when(item["on"]) ?? "soon"
+                return "\(payment(item)), \(when)"
+            }
+            let more = payments.count > 3 ? "; plus \(payments.count - 3) more" : ""
+            parts.append("To pay this week: \(said.joined(separator: "; "))\(more).")
+        }
+        // "Home Depot Credit Card ...: payments fall short of the promo", "short by $38.60 · pay $115.00 a month"
+        for warning in items("money").prefix(2) {
+            let what = (text(warning["what"]) ?? "").components(separatedBy: ": ")
+            var line = "Heads up: " + ([name(what[0])] + what.dropFirst()).joined(separator: " ")
+            if var detail = text(warning["detail"]) {
+                // "fall short of the promo, short by $38.60" says it twice: "…of the promo by $38.60".
+                if line.contains("short"), detail.hasPrefix("short by ") { detail.removeFirst("short ".count) }
+                line += (detail.hasPrefix("by ") ? " " : ", ") + money(detail.replacingOccurrences(of: " · ", with: "; "))
+            }
+            parts.append(line + ".")
+        }
+        let urgent = titles(items("proposed").filter { (text($0["detail"]) ?? "").hasPrefix("Urgent") })
+        if !urgent.isEmpty { parts.append("Urgent: \(some(urgent, 2)).") }
+        if let sort = items("to_fill_in").first.flatMap({ text($0["what"]) }) { parts.append("And \(sort).") }
+        return parts.isEmpty ? "Nothing needs you on Attention right now." : parts.joined(separator: " ")
+    }
+
+    /// Each item's title once, short enough to say.
+    private static func titles(_ items: [[String: Any]]) -> [String] {
+        var seen: [String] = []
+        for item in items {
+            let title = short(text(item["what"]) ?? "")
+            if !title.isEmpty, !seen.contains(title) { seen.append(title) }
+        }
+        return seen
+    }
+
+    /// The first few, then how many more: "A, B, C, plus 3 more".
+    private static func some(_ items: [String], _ n: Int) -> String {
+        items.count <= n ? list(items) : items.prefix(n).joined(separator: ", ") + ", plus \(items.count - n) more"
+    }
+
+    /// A title cut to what's worth saying: before its first aside or colon, and before a
+    /// trailing clause ("Get EcoShield to bring the bait boxes they promised to both properties…").
+    static func short(_ raw: String) -> String {
+        var said = raw
+        if said.hasPrefix("Done? ") { said.removeFirst("Done? ".count) }
+        // "Ryan: 2 assignments due" → "Ryan has 2 assignments due"
+        said = said.replacingOccurrences(of: #"^(\w+): (\d+ assignments? due)$"#, with: "$1 has $2", options: .regularExpression)
+        for stop in [" (", ": ", "; ", ". ", " – ", " - "] where said.count > 40 {
+            if let cut = said.range(of: stop) { said = String(said[..<cut.lowerBound]) }
+        }
+        let words = said.split(separator: " ").map(String.init)
+        guard words.count > 10 else { return said }
+        let clause: Set<String> = ["they", "that", "which", "who", "so", "because", "before", "after", "using", "from", "with"]
+        if let i = words.indices.dropFirst(3).first(where: { clause.contains(words[$0].lowercased()) }) {
+            return words[..<i].joined(separator: " ")
+        }
+        return words.prefix(10).joined(separator: " ")
+    }
+
     /// A payment billz is still waiting on, as Siri asks to confirm it.
     struct Owed {
         let key: String
@@ -129,8 +211,10 @@ enum BillzTools {
     /// billz names an account after its bank and then its own name, which often starts
     /// with the bank again ("Citi Citi Card"), and may end in its number: both are noise aloud.
     static func name(_ raw: String) -> String {
-        var said = raw
+        var said = raw.replacingOccurrences(of: "®", with: "")
         if said.hasPrefix("Past due: ") { said.removeFirst("Past due: ".count) }
+        // "Home Depot Credit Card - Personal Credit Card The Home Depot Consumer Credit Card"
+        if let cut = said.range(of: " - ") { said = String(said[..<cut.lowerBound]) }
         var words = said.split(separator: " ").map(String.init)
         for n in stride(from: min(3, words.count / 2), through: 1, by: -1)
         where Array(words[0..<n]) == Array(words[n..<(2 * n)]) {
