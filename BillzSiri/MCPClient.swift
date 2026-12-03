@@ -1,40 +1,13 @@
 import Foundation
 
-/// Calls one billz connector tool over MCP's streamable HTTP: initialize, then the call.
+/// Talks to billz's connector over MCP's streamable HTTP: initialize, then one request.
 /// billz answers each POST on its own (stateless), with JSON or a short event stream.
-/// The tool runs with the same permissions as on Claude: the approved tools, and only
+/// A tool runs with the same permissions as on Claude: the approved tools, and only
 /// what the person who approved may do.
 enum MCPClient {
-    static func call(_ tool: String, _ arguments: [String: Any]) async throws -> [String: Any] {
-        do {
-            return try await callOnce(tool, arguments, token: try await Auth.shared.accessToken())
-        } catch is Unauthorized {
-            // The access token ran out or was revoked: refresh once, then give up.
-            return try await callOnce(tool, arguments, token: try await Auth.shared.accessToken(forceRefresh: true))
-        }
-    }
-
-    private struct Unauthorized: Error {}
-
-    private static func callOnce(_ tool: String, _ arguments: [String: Any], token: String) async throws -> [String: Any] {
-        let hello = try await post([
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": ["protocolVersion": "2025-06-18", "capabilities": [String: Any](),
-                       "clientInfo": ["name": Billz.clientName, "version": "1.0"]],
-        ], token: token, session: nil, version: nil)
-        let version = (hello.message?["result"] as? [String: Any])?["protocolVersion"] as? String
-        _ = try await post(["jsonrpc": "2.0", "method": "notifications/initialized"],
-                           token: token, session: hello.session, version: version)
-        let reply = try await post([
-            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": ["name": tool, "arguments": arguments],
-        ], token: token, session: hello.session, version: version)
-
-        guard let message = reply.message else { throw BillzError(message: "billz sent back nothing.") }
-        if let error = message["error"] as? [String: Any] {
-            throw BillzError(message: error["message"] as? String ?? "billz turned that down.")
-        }
-        let result = message["result"] as? [String: Any] ?? [:]
+    /// Calls one tool and returns its answer as an object (or `["text": …]` when it isn't JSON).
+    static func call(_ tool: String, _ arguments: [String: Any], timeout: TimeInterval = 25) async throws -> [String: Any] {
+        let result = try await request("tools/call", ["name": tool, "arguments": arguments], timeout: timeout)
         let text = (result["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined()
         if result["isError"] as? Bool == true {
             throw BillzError(message: text.isEmpty ? "billz couldn't do that." : text)
@@ -49,11 +22,49 @@ enum MCPClient {
         return ["text": text]
     }
 
-    private static func post(_ body: [String: Any], token: String, session: String?, version: String?)
-        async throws -> (message: [String: Any]?, session: String?) {
+    /// The tools this sign-in may use: name, description and JSON Schema of each.
+    static func tools() async throws -> [[String: Any]] {
+        try await request("tools/list", [:])["tools"] as? [[String: Any]] ?? []
+    }
+
+    /// One JSON-RPC request; its `result`.
+    static func request(_ method: String, _ params: [String: Any], timeout: TimeInterval = 25) async throws -> [String: Any] {
+        do {
+            return try await requestOnce(method, params, timeout: timeout, token: try await Auth.shared.accessToken())
+        } catch is Unauthorized {
+            // The access token ran out or was revoked: refresh once, then give up.
+            return try await requestOnce(method, params, timeout: timeout,
+                                         token: try await Auth.shared.accessToken(forceRefresh: true))
+        }
+    }
+
+    private struct Unauthorized: Error {}
+
+    private static func requestOnce(_ method: String, _ params: [String: Any], timeout: TimeInterval,
+                                    token: String) async throws -> [String: Any] {
+        let hello = try await post([
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": ["protocolVersion": "2025-06-18", "capabilities": [String: Any](),
+                       "clientInfo": ["name": Billz.clientName, "version": "1.0"]],
+        ], token: token, session: nil, version: nil, timeout: 25)
+        let version = (hello.message?["result"] as? [String: Any])?["protocolVersion"] as? String
+        _ = try await post(["jsonrpc": "2.0", "method": "notifications/initialized"],
+                           token: token, session: hello.session, version: version, timeout: 25)
+        let reply = try await post(["jsonrpc": "2.0", "id": 2, "method": method, "params": params],
+                                   token: token, session: hello.session, version: version, timeout: timeout)
+
+        guard let message = reply.message else { throw BillzError(message: "billz sent back nothing.") }
+        if let error = message["error"] as? [String: Any] {
+            throw BillzError(message: error["message"] as? String ?? "billz turned that down.")
+        }
+        return message["result"] as? [String: Any] ?? [:]
+    }
+
+    private static func post(_ body: [String: Any], token: String, session: String?, version: String?,
+                             timeout: TimeInterval) async throws -> (message: [String: Any]?, session: String?) {
         var request = URLRequest(url: Billz.mcp)
         request.httpMethod = "POST"
-        request.timeoutInterval = 25
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
