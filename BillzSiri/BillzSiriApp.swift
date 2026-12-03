@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var signedIn = false
     @State private var busy = false
     @State private var message: String?
+    @State private var brain = Brain.current
 
     var body: some View {
         NavigationStack {
@@ -22,6 +23,11 @@ struct ContentView: View {
                         Label("Signed in to billz", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                         Button("Try it: what needs my attention") { run { try await BillzTools.attention() } }
                         Button("Try it: what's coming up") { run { try await BillzTools.comingUp() } }
+                        NavigationLink("Compare Claude and on-device") { CompareView() }
+                        Picker("\u{201C}Ask billz\u{201D} uses", selection: $brain) {
+                            ForEach(Brain.allCases) { Text($0.label).tag($0) }
+                        }
+                        .onChange(of: brain) { _, chosen in Brain.current = chosen }
                         Button("Sign out", role: .destructive) {
                             Task {
                                 await Auth.shared.signOut()
@@ -58,6 +64,7 @@ struct ContentView: View {
     }
 
     private static let phrases = [
+        "Ask billz",
         "What needs my attention in billz",
         "What's coming up in billz",
         "Search billz",

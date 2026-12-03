@@ -118,6 +118,39 @@ struct MarkPaid: AppIntent {
     }
 }
 
+/// Anything at all: the model chosen in the app (Claude on billz, or Apple's on this iPhone) works out
+/// which of billz's tools to use. A question back ("Shall I?", "Which one?") is answered in the same go.
+struct AskBillz: AppIntent {
+    static let title: LocalizedStringResource = "Ask billz"
+    static let description: IntentDescription? = IntentDescription("Ask or tell billz anything. Changes wait for your yes.")
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Request", requestValueDialog: "What would you like?")
+    var request: String
+
+    @Parameter(title: "Reply")
+    var reply: String?
+
+    static let turns = 4  // questions back and forth in one go
+
+    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+        let conversation = Conversation(brain: Brain.current)
+        var answer = try await conversation.say(request)
+        for _ in 0..<Self.turns {
+            if let pending = answer.pending {
+                // The on-device model's change: nothing happens without this yes.
+                try await requestConfirmation(result: .result(dialog: "\(answer.said)"), confirmationActionName: .set)
+                answer = try await conversation.confirm(pending)
+            } else if answer.needsReply {
+                answer = try await conversation.say(try await $reply.requestValue("\(answer.said)"))
+            } else {
+                break
+            }
+        }
+        return .result(value: answer.said, dialog: "\(answer.said)")
+    }
+}
+
 /// The phrases Siri knows without any setup. Each must name the app ("billz").
 /// Siri asks for the words, the to-do or the thing afterwards.
 struct BillzShortcuts: AppShortcutsProvider {
@@ -154,5 +187,10 @@ struct BillzShortcuts: AppShortcutsProvider {
             "Mark a bill paid in \(.applicationName)",
             "Tell \(.applicationName) I paid a bill",
         ], shortTitle: "I paid a bill", systemImageName: "checkmark.circle")
+        AppShortcut(intent: AskBillz(), phrases: [
+            "Ask \(.applicationName)",
+            "Talk to \(.applicationName)",
+            "Ask \(.applicationName) something",
+        ], shortTitle: "Ask billz", systemImageName: "bubble.left.and.text.bubble.right")
     }
 }
