@@ -36,7 +36,12 @@ final class OnDeviceChat {
     func say(_ text: String) async throws -> Answer {
         let started = Date()
         await log.reset()
-        let session = try await self.session ?? start(for: text)
+        let session: LanguageModelSession
+        if let kept = self.session {
+            session = kept
+        } else {
+            session = try await start(for: text)
+        }
         self.session = session
         let said = try await respond(session, text)
         return Answer(brain: .onDevice, said: said, tools: await log.called,
