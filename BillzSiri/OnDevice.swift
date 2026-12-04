@@ -13,6 +13,7 @@ import NaturalLanguage
 final class OnDeviceChat {
     static let offered = 5  // tools shown to the model for one question
     static let resultChars = 1500  // of one tool's answer
+    static let turnSeconds = 45.0  // then it is stopped: Apple's model has no limit of its own
 
     private var session: LanguageModelSession?
     private let log = ToolLog()
@@ -64,7 +65,11 @@ final class OnDeviceChat {
 
     private func respond(_ session: LanguageModelSession, _ prompt: String) async throws -> String {
         do {
-            return try await session.respond(to: prompt).content
+            return try await Deadline.within(Self.turnSeconds) { try await session.respond(to: prompt).content }
+        } catch is Deadline.Passed {
+            self.session = nil  // a session stopped mid-answer can't take the next question
+            throw BillzError(message: "The on-device model took more than \(Int(Self.turnSeconds)) seconds, " +
+                "so it was stopped. Try a narrower question.")
         } catch let error as LanguageModelSession.GenerationError {
             switch error {
             case .exceededContextWindowSize:
@@ -98,11 +103,18 @@ final class OnDeviceChat {
 
 /// What the model did during one turn: the tools it called, and a change held for a yes.
 actor ToolLog {
+    static let callsPerTurn = 3  // tools the model may call for one question before it must answer
+
     private(set) var called: [String] = []
     private(set) var pending: PendingCall?
 
     func reset() { called = []; pending = nil }
-    func note(_ tool: String) { called.append(tool) }
+    /// Notes a call; false once the turn has had its share, so the model answers from what it has.
+    func note(_ tool: String) -> Bool {
+        guard called.count < Self.callsPerTurn else { return false }
+        called.append(tool)
+        return true
+    }
     func hold(_ call: PendingCall) { pending = call }
 }
 
@@ -127,7 +139,10 @@ struct BillzTool: Tool {
     func call(arguments: GeneratedContent) async throws -> String {
         let decoded = try? JSONSerialization.jsonObject(with: Data(arguments.jsonString.utf8))
         let values = (decoded as? [String: Any] ?? [:]).filter { !($0.value is NSNull) }
-        await log.note(name)
+        guard await log.note(name) else {
+            return "No more looking up for this question: answer now from what you already found, " +
+                "or say you couldn't find it."
+        }
         guard ReadOnly.tools.contains(name) else {
             await log.hold(PendingCall(tool: name, arguments: values))
             return "Not done yet: billz will ask them to confirm first. In one short sentence, say exactly what " +
@@ -205,6 +220,42 @@ actor Catalog {
         var dot = 0.0, na = 0.0, nb = 0.0
         for i in a.indices { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
         return na > 0 && nb > 0 ? dot / (na.squareRoot() * nb.squareRoot()) : 0
+    }
+}
+
+/// Runs work for at most a number of seconds. The caller is answered when the time is up even if the
+/// work ignores being cancelled (Apple's model may not stop at once): it is left to finish on its own.
+enum Deadline {
+    struct Passed: Error {}
+
+    static func within<T>(_ seconds: Double, _ work: @escaping () async throws -> T) async throws -> T {
+        let once = Once()
+        return try await withCheckedThrowingContinuation { continuation in
+            let running = Task {
+                do {
+                    let value = try await work()
+                    if await once.claim() { continuation.resume(returning: value) }
+                } catch {
+                    if await once.claim() { continuation.resume(throwing: error) }
+                }
+            }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if await once.claim() {
+                    running.cancel()
+                    continuation.resume(throwing: Passed())
+                }
+            }
+        }
+    }
+
+    /// Lets exactly one of the two answer.
+    private actor Once {
+        private var done = false
+        func claim() -> Bool {
+            defer { done = true }
+            return !done
+        }
     }
 }
 
