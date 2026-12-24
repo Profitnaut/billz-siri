@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Backpack Capture",
   "version": "0.2",
-  "description": "Reads your child's Classroom and Genesis pages when you ask, and sends them to your schoolz account when you say so.",
+  "description": "Reads your child's Classroom and Genesis pages when you ask, and sends them to schoolz when you say so.",
   "icons": { "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_title": "Backpack Capture", "default_popup": "popup.html", "default_icon": { "48": "icon48.png" } },
   "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
