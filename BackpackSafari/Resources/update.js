@@ -154,19 +154,20 @@
       const box = el("input", { type: "checkbox", checked: !chosen || chosen.includes(s.id), value: s.id });
       return { s, box, row: el("label", {}, box, el("span", { textContent: s.first_name })) };
     });
-    const details = el("input", { type: "checkbox" });
+    const details = el("input", { type: "checkbox", checked: await S.get(S.DETAILS, false) });
     const genesis = genesisOf(students);
     return show(
       el("h2", { textContent: "Who to update" }),
       ...boxes.map((b) => b.row),
       el("h2", { textContent: "How much" }),
-      el("label", {}, details, el("span", { textContent: "Also open each assignment for its instructions (much slower, and can be too much for a phone)" })),
+      el("label", {}, details, el("span", { textContent: `Also get the teacher's instructions for new work that's due soon (up to ${BackpackDetails.MAX_PER_UPDATE} assignments)` })),
       button("Start reading", async () => {
         const ids = boxes.filter((b) => b.box.checked).map((b) => b.s.id);
         if (!ids.length) throw new Error("Choose at least one child.");
         await askFor(["https://classroom.google.com", ...(genesis ? [genesis] : []), API]);
         await S.dropAll();
         await S.set(S.CHOSEN, ids);
+        await S.set(S.DETAILS, details.checked);
         const known = await S.get(S.KNOWN, {});
         const first = ids.map((id) => known[id]).find(Number.isInteger) || 0;
         const url = BackpackAutoWalk.homeUrl(first);
@@ -174,7 +175,7 @@
           active: true, status: "running", startedAt: Date.now(), touchedAt: Date.now(), seq: 0,
           children: students.map((s) => ({ id: s.id, first_name: s.first_name, last_name: s.last_name, chosen: ids.includes(s.id) })),
           picks: await S.get(S.PICKS, {}), known, genesis, details: details.checked,
-          asked: [first], seen: [], asks: [], queue: [], account: null, opened: {}, results: {}, bad: 0, detailQueue: [], total: 0, done: 0,
+          asked: [first], seen: [], asks: [], queue: [], account: null, candidates: [], detailsPicked: 0, results: {}, bad: 0, detailQueue: [], total: 0, done: 0,
           step: { site: "classroom", kind: "home", index: first, url, tries: 0 },
         });
         await goTo(url);
@@ -255,7 +256,7 @@
     let unread = false;
     if (run.status === "full") nodes.push(p("This phone ran out of room partway. Send this, then start again for the rest.", "bad"));
     if (run.crashes) nodes.push(p(`Safari crashed on ${plural(run.crashes, "page")} along the way. Classes that didn't make it say "Couldn't read".`, "small"));
-    if (run.detailsCut) nodes.push(p("Some assignments' instructions were left out, because Safari crashed on one. Everything else is unaffected.", "small"));
+    if (run.detailsCut) nodes.push(p("Safari crashed on one assignment's instructions, so the rest of those were left for next time. Everything else is unaffected.", "small"));
     if (run.trouble === "classroom") nodes.push(p("Classroom stopped answering partway, so some classes weren't read.", "bad"));
     if (run.trouble === "genesis") nodes.push(p("Genesis stopped answering partway, so some grades weren't read.", "bad"));
     for (const c of run.children.filter((k) => k.chosen)) {
@@ -268,6 +269,8 @@
         unread = true;
         nodes.push(p(`${r.list.length - classesLeft(r).length} of ${r.list.length} classes read.`, "bad"));
       }
+      if (r.instructions) rows.push(["Instructions", r.instructions.wanted === r.instructions.read ? plural(r.instructions.read, "assignment") : `${r.instructions.read} of ${r.instructions.wanted}`, false]);
+      else if (run.details && r.found && !classesLeft(r).length) rows.push(["Instructions", "Nothing new", false]);
       if (r.found && run.genesis && !r.genesis && !run.genesisSkipped) unread = true;
       rows.push(["Genesis grades", r.genesis ? plural(r.genesis, "page") : run.genesisSkipped ? "Skipped" : "None read", !r.genesis && !run.genesisSkipped && Boolean(run.genesis)]);
       const read = r.classes.filter((k) => k.items >= 5);
@@ -329,6 +332,12 @@
         if (e.signedOut) return connectScreen(e.message);
         b.textContent = "Try sending again";
         throw e;
+      }
+      // Sent, so never opened again from this phone.
+      const opened = batch.map((c) => BackpackDetails.itemId(c.source_url)).filter(Boolean);
+      if (opened.length) {
+        const at = Date.now();
+        await S.set(S.OPENED, { ...(await S.get(S.OPENED, {})), ...Object.fromEntries(opened.map((id) => [id, { at }])) });
       }
       await S.drop(batch); // sent: closing this now only leaves the rest
     }

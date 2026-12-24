@@ -13,7 +13,7 @@
   const A = globalThis.BackpackAccounts;
   const G = globalThis.BackpackGenesisWalk;
   const W = globalThis.BackpackAutoWalk;
-  const MAX_DETAILS_PER_CLASS = 20;
+  const D = globalThis.BackpackDetails;
   const MAX_TRIES = 2;
   const MAX_BAD_IN_A_ROW = 3;
   const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -288,7 +288,14 @@
     if (step) return open(run, { site: "classroom", ...step });
     // Assignments' own pages only once every class is read: they are many, and
     // the likeliest to be too much for the phone.
-    const detail = (run.detailQueue || []).shift();
+    if (run.candidates.length) {
+      run.detailQueue = D.pick(run.candidates, D.MAX_PER_UPDATE - run.detailsPicked);
+      run.detailsPicked += run.detailQueue.length;
+      run.candidates = [];
+      const r = result(run, run.account.id);
+      r.instructions = { wanted: run.detailQueue.length, read: 0 };
+    }
+    const detail = run.detailQueue.shift();
     if (detail) return open(run, { site: "classroom", ...detail });
     run.account = null;
     return nextAccount(run);
@@ -322,6 +329,7 @@
     r.email = account.email;
     run.queue = links;
     run.detailQueue = [];
+    run.candidates = [];
     run.total = links.length;
     run.done = 0;
     return nextStep(run);
@@ -349,6 +357,7 @@
         // One crash among the assignments ends them: grades matter more.
         run.detailsCut = true;
         run.detailQueue = [];
+        await S.set(S.OPENED, { ...(await S.get(S.OPENED, {})), [step.id]: { at: Date.now(), crashed: true } });
       }
       return nextStep(run);
     }
@@ -374,17 +383,18 @@
       result(run, who.id).classes.push({ classId: step.classId, title: step.title, items: good ? items : 0, marked: good ? doneCount(page.text) : 0, state: good ? "ok" : empty ? "empty" : "bad" });
       run.done += 1;
       if (good && run.details) {
-        const now = Date.now();
-        const fresh = page.detailLinks.filter((l) => !(l.href in run.opened)).slice(0, MAX_DETAILS_PER_CLASS);
-        for (const l of fresh) run.opened[l.href] = now;
-        run.detailQueue.push(...fresh.map((l) => ({ kind: "detail", title: step.title, url: l.href })));
+        const had = new Set(run.candidates.map((c) => c.id));
+        const found = D.worthOpening(page.detailLinks, page.text, await S.get(S.OPENED, {}), new Date());
+        run.candidates.push(...found.filter((c) => !had.has(c.id)).map((c) => ({ ...c, kind: "detail", title: step.title })));
       }
     }
+    if (step.kind === "detail" && good) result(run, who.id).instructions.read += 1;
     run.bad = good || empty ? 0 : run.bad + 1;
     if (run.bad >= MAX_BAD_IN_A_ROW) {
       run.trouble = "classroom";
       run.queue = [];
       run.detailQueue = [];
+      run.candidates = [];
     }
     return nextStep(run);
   }

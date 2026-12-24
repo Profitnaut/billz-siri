@@ -9,6 +9,8 @@
   const PICKS = "picks"; // { email: studentId | "none" }, the parent's own answers
   const KNOWN = "known"; // { studentId: account number }, where each child was last found
   const CHOSEN = "chosen"; // [studentId], the children last updated from this phone
+  const OPENED = "opened"; // { item number: { at, crashed? } }, assignments whose own page was sent, or crashed Safari
+  const DETAILS = "details"; // whether instructions were asked for last time
   const CAPTURE = "cap:"; // one key per page read and not yet sent
 
   // Everything is kept as text this file makes and reads itself. Kept as
@@ -49,5 +51,5 @@
     await remove(Object.keys(all).filter((k) => k.startsWith(CAPTURE)));
   }
 
-  global.BackpackStore = { RUN, AUTH, CONNECT, PICKS, KNOWN, CHOSEN, get, set, remove, captures, keep, drop, dropAll };
+  global.BackpackStore = { RUN, AUTH, CONNECT, PICKS, KNOWN, CHOSEN, OPENED, DETAILS, get, set, remove, captures, keep, drop, dropAll };
 })(globalThis);

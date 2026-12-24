@@ -34,7 +34,7 @@ jobs:
       - name: The Safari extension is inside the app
         run: |
           ext=$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug-iphonesimulator/BillzSiri.app/PlugIns/BackpackSafari.appex' | head -1)
-          for f in manifest.json popup.html popup.css popup.js update.js page-check.js store.js walk.js core-reduce.js reducer.js genesis-reducer.js accounts.js genesis-walk.js auto-walk.js; do
+          for f in manifest.json popup.html popup.css popup.js update.js page-check.js store.js details.js walk.js core-reduce.js reducer.js genesis-reducer.js accounts.js genesis-walk.js auto-walk.js; do
             [ -f "$ext/$f" ] || { echo "::error::$f is missing from the extension"; exit 1; }
           done
           # App Store Connect refuses a longer one, and only says so at the upload.

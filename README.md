@@ -41,6 +41,9 @@ schoolwork on schoolz from an iPhone. Turn it on in Settings › Apps › Safari
 - It never signs in or clicks anything on those sites. A sign-in page waits for the person.
 - A class page is kept only once it has stopped growing. The popup shows how many items are
   marked done, because schoolz reads a missing "Completed" as not done.
+- **Instructions** (`details.js`, optional): opens the assignments' own pages, after every class.
+  Only unfinished work due within 14 days or posted within 7, never one already sent from this
+  phone, at most 15 an update. One crash there ends them.
 - `core-reduce.js`, `reducer.js`, `genesis-reducer.js`, `accounts.js`, `genesis-walk.js` and
   `auto-walk.js` are Backpack Capture's own, with their comments removed.
 

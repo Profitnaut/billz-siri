@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://classroom.google.com/*", "https://*/genesis/*"],
-      "js": ["core-reduce.js", "reducer.js", "genesis-reducer.js", "accounts.js", "genesis-walk.js", "auto-walk.js", "store.js", "walk.js"],
+      "js": ["core-reduce.js", "reducer.js", "genesis-reducer.js", "accounts.js", "genesis-walk.js", "auto-walk.js", "store.js", "details.js", "walk.js"],
       "run_at": "document_idle"
     }
   ]
