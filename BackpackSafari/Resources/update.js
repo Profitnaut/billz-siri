@@ -154,7 +154,7 @@
       const box = el("input", { type: "checkbox", checked: !chosen || chosen.includes(s.id), value: s.id });
       return { s, box, row: el("label", {}, box, el("span", { textContent: s.first_name })) };
     });
-    const details = el("input", { type: "checkbox", checked: await S.get(S.DETAILS, false) });
+    const details = el("input", { type: "checkbox", checked: await S.get(S.DETAILS, true) });
     const genesis = genesisOf(students);
     return show(
       el("h2", { textContent: "Who to update" }),
