@@ -1,0 +1,23 @@
+:root { color-scheme: light dark; --line: rgba(128, 128, 128, .35); --bad: #b71c1c; }
+@media (prefers-color-scheme: dark) { :root { --bad: #ff8a80; } }
+body { font: 17px/1.4 -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; min-width: 300px; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+h2 { font-size: 17px; margin: 16px 0 4px; }
+p { margin: 8px 0; }
+button { font: inherit; font-weight: 600; width: 100%; min-height: 48px; margin: 8px 0 0; border: 0; border-radius: 12px; background: #0f766e; color: #fff; }
+button.plain { background: none; color: inherit; border: 1px solid var(--line); }
+button:disabled { opacity: .6; }
+label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+input[type="checkbox"] { width: 22px; height: 22px; margin: 0; flex: none; accent-color: #0f766e; }
+ul { list-style: none; margin: 0; padding: 0; }
+li { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+li span:last-child { flex: none; }
+.code { font-size: 28px; font-weight: 700; letter-spacing: 2px; text-align: center; }
+.small { font-size: 15px; opacity: .8; }
+.bad { color: var(--bad); }
+#verdict { font-weight: 600; }
+details { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 15px; }
+summary { min-height: 32px; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; }
+dt, dd { margin: 0; }
+dd { text-align: right; }

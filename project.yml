@@ -16,6 +16,8 @@ targets:
     platform: iOS
     sources:
       - BillzSiri
+    dependencies:
+      - target: BackpackSafari
     scheme: {}
     info:
       path: BillzSiri/Info.plist
@@ -32,5 +34,29 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.profitnaut.billzsiri
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+  # Backpack Capture in Safari: updates Gradez on schoolz from an iPhone.
+  BackpackSafari:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BackpackSafari
+        excludes: [Resources, Info.plist]
+      # Safari looks for manifest.json at the top of the extension.
+      - path: BackpackSafari/Resources
+        buildPhase: resources
+    info:
+      path: BackpackSafari/Info.plist
+      properties:
+        CFBundleDisplayName: Backpack Capture
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.profitnaut.billzsiri.BackpackSafari
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
