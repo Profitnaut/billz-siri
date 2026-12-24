@@ -36,7 +36,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
-  # Backpack Capture in Safari: for now a page check that reads counts and sends nothing.
+  # Backpack Capture in Safari: updates Gradez on schoolz from an iPhone.
   BackpackSafari:
     type: app-extension
     platform: iOS

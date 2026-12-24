@@ -1,9 +1,18 @@
 {
   "manifest_version": 3,
   "name": "Backpack Capture",
-  "version": "0.1",
-  "description": "Checks whether this iPhone's Safari can read a Classroom or Genesis page. Sends nothing.",
+  "version": "0.2",
+  "description": "Reads your child's Classroom and Genesis pages when you ask, and sends them to your schoolz account when you say so.",
   "icons": { "48": "icon48.png", "128": "icon128.png" },
   "action": { "default_title": "Backpack Capture", "default_popup": "popup.html", "default_icon": { "48": "icon48.png" } },
-  "permissions": ["activeTab", "scripting"]
+  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
+  "host_permissions": ["https://classroom.google.com/*", "https://schoolz-api.sitenaut.com/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://classroom.google.com/*", "https://*/genesis/*"],
+      "js": ["core-reduce.js", "reducer.js", "genesis-reducer.js", "accounts.js", "genesis-walk.js", "auto-walk.js", "store.js", "walk.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }

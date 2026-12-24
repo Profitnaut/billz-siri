@@ -28,13 +28,21 @@ in the Shortcuts app.
 - Each action asks for Face ID on a locked phone.
 - Revoke the app in billz under Admin › MCP logins.
 
-## Backpack Capture in Safari (test)
+## Backpack Capture in Safari
 
-`BackpackSafari/` is a Safari extension that ships inside the app. For now it only checks
-whether iPhone Safari can read a Classroom or Genesis page: it shows counts, and saves and
-sends nothing. It can read a page only when you tap it there (`activeTab`). Turn it on in
-Settings › Apps › Safari › Extensions. The three page readers are copied from Backpack
-Capture with their comments removed.
+`BackpackSafari/` is a Safari extension that ships inside the app. It updates a child's
+schoolwork on schoolz from an iPhone. Turn it on in Settings › Apps › Safari › Extensions.
+
+- **Reading** (`walk.js`): the pages run the update themselves. Each one reads itself, saves
+  what it read and the update's place, and opens the next. There is no background script,
+  because Safari may stop one at any time. Classroom first, then Genesis.
+- **Looking over and sending** (`update.js`, the popup): connects the phone to schoolz with a
+  code, shows what each class gave, and sends it only when asked.
+- It never signs in or clicks anything on those sites. A sign-in page waits for the person.
+- A class page is kept only once it has stopped growing. The popup shows how many items are
+  marked done, because schoolz reads a missing "Completed" as not done.
+- `core-reduce.js`, `reducer.js`, `genesis-reducer.js`, `accounts.js`, `genesis-walk.js` and
+  `auto-walk.js` are Backpack Capture's own, with their comments removed.
 
 ## First-time setup (after the Apple Developer membership is approved)
 
