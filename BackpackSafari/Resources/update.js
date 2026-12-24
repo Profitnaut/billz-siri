@@ -160,7 +160,7 @@
       el("h2", { textContent: "Who to update" }),
       ...boxes.map((b) => b.row),
       el("h2", { textContent: "How much" }),
-      el("label", {}, details, el("span", { textContent: "Also open each assignment for its instructions (much slower)" })),
+      el("label", {}, details, el("span", { textContent: "Also open each assignment for its instructions (much slower, and can be too much for a phone)" })),
       button("Start reading", async () => {
         const ids = boxes.filter((b) => b.box.checked).map((b) => b.s.id);
         if (!ids.length) throw new Error("Choose at least one child.");
@@ -174,7 +174,7 @@
           active: true, status: "running", startedAt: Date.now(), touchedAt: Date.now(), seq: 0,
           children: students.map((s) => ({ id: s.id, first_name: s.first_name, last_name: s.last_name, chosen: ids.includes(s.id) })),
           picks: await S.get(S.PICKS, {}), known, genesis, details: details.checked,
-          asked: [first], seen: [], asks: [], queue: [], account: null, opened: {}, results: {}, bad: 0, total: 0, done: 0,
+          asked: [first], seen: [], asks: [], queue: [], account: null, opened: {}, results: {}, bad: 0, detailQueue: [], total: 0, done: 0,
           step: { site: "classroom", kind: "home", index: first, url, tries: 0 },
         });
         await goTo(url);
@@ -225,17 +225,50 @@
   // ---- looking it over, and sending ----
   const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
+  // A child's classes still to read: never reached, or didn't work.
+  const classesLeft = (r) => (r.list || []).filter((l) => !r.classes.some((k) => k.classId === l.classId && k.state !== "bad"));
+
+  // Picks up where a stopped update left off, keeping what was read.
+  async function readTheRest(run) {
+    const next = { ...run, active: true, status: "running", seq: run.seq + 1, touchedAt: Date.now(), bad: 0, trouble: null, queue: [] };
+    const c = run.children.find((k) => k.chosen && run.results[k.id] && classesLeft(run.results[k.id]).length);
+    if (c) {
+      const r = run.results[c.id];
+      const left = classesLeft(r);
+      next.results = { ...run.results, [c.id]: { ...r, classes: r.classes.filter((k) => k.state !== "bad") } };
+      next.account = { id: c.id, index: r.index, email: r.email };
+      next.total = r.list.length;
+      next.done = r.list.length - left.length;
+      next.queue = left.slice(1);
+      next.step = { site: "classroom", ...left[0], tries: 0 };
+    } else {
+      const url = `${run.genesis}/genesis/parents?tab1=studentdata&tab2=gradebook&tab3=weeklysummary&action=form`;
+      next.step = { site: "genesis", kind: "children", url, tries: 0 };
+    }
+    await S.set(S.RUN, next);
+    await goTo(next.step.url);
+  }
+
   function reviewScreen(run, waiting) {
     const nodes = [];
     let doubtful = false;
+    let unread = false;
     if (run.status === "full") nodes.push(p("This phone ran out of room partway. Send this, then start again for the rest.", "bad"));
     if (run.crashes) nodes.push(p(`Safari crashed on ${plural(run.crashes, "page")} along the way. Classes that didn't make it say "Couldn't read".`, "small"));
+    if (run.detailsCut) nodes.push(p("Some assignments' instructions were left out, because Safari crashed on one. Everything else is unaffected.", "small"));
     if (run.trouble === "classroom") nodes.push(p("Classroom stopped answering partway, so some classes weren't read.", "bad"));
     if (run.trouble === "genesis") nodes.push(p("Genesis stopped answering partway, so some grades weren't read.", "bad"));
     for (const c of run.children.filter((k) => k.chosen)) {
       const r = run.results[c.id] || { classes: [], genesis: 0, genesisBad: 0 };
       nodes.push(el("h2", { textContent: c.first_name }));
       const rows = r.classes.map((k) => [k.title, k.state === "ok" ? `${plural(k.items, "item")}, ${k.marked} done` : k.state === "empty" ? "Nothing posted" : "Couldn't read", k.state === "bad"]);
+      const missed = (r.list || []).filter((l) => !r.classes.some((k) => k.classId === l.classId));
+      rows.push(...missed.map((l) => [l.title, "Not reached", true]));
+      if (r.list && classesLeft(r).length) {
+        unread = true;
+        nodes.push(p(`${r.list.length - classesLeft(r).length} of ${r.list.length} classes read.`, "bad"));
+      }
+      if (r.found && run.genesis && !r.genesis && !run.genesisSkipped) unread = true;
       rows.push(["Genesis grades", r.genesis ? plural(r.genesis, "page") : run.genesisSkipped ? "Skipped" : "None read", !r.genesis && !run.genesisSkipped && Boolean(run.genesis)]);
       const read = r.classes.filter((k) => k.items >= 5);
       if (read.length && read.every((k) => !k.marked)) {
@@ -247,9 +280,10 @@
       nodes.push(el("ul", {}, ...rows.map(([a, b, bad]) => el("li", {}, el("span", { textContent: a }), el("span", { textContent: b, className: bad ? "bad" : "" })))));
     }
     nodes.push(...questions(run));
+    if (unread) nodes.push(button("Read the rest", () => readTheRest(run)));
     nodes.push(
       waiting.length
-        ? button(doubtful ? "Send it anyway" : "Send to schoolz", (b) => send(run, b), doubtful ? "plain" : "")
+        ? button(doubtful ? "Send it anyway" : "Send to schoolz", (b) => send(run, b), doubtful || unread ? "plain" : "")
         : p("There's nothing to send."),
       button(waiting.length ? "Throw it away and start again" : "Start again", async () => {
         await S.dropAll();

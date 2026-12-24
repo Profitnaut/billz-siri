@@ -286,6 +286,10 @@
   async function nextStep(run) {
     const step = run.queue.shift();
     if (step) return open(run, { site: "classroom", ...step });
+    // Assignments' own pages only once every class is read: they are many, and
+    // the likeliest to be too much for the phone.
+    const detail = (run.detailQueue || []).shift();
+    if (detail) return open(run, { site: "classroom", ...detail });
     run.account = null;
     return nextAccount(run);
   }
@@ -313,7 +317,11 @@
     run.known[who.id] = index;
     await S.set(S.KNOWN, run.known);
     if (page.shapeOk && !(await store(run, capture("classroom", 2, url, index, page, who.id)))) return undefined;
+    r.list = [...links]; // its own copy: the queue is used up
+    r.index = index;
+    r.email = account.email;
     run.queue = links;
+    run.detailQueue = [];
     run.total = links.length;
     run.done = 0;
     return nextStep(run);
@@ -326,7 +334,7 @@
     say(
       step.kind === "class"
         ? `Reading ${who.first_name}'s classes: ${run.done + 1} of ${run.total}. Keep this page open.`
-        : `Reading ${step.title}: assignment details. Keep this page open.`
+        : `Reading instructions, ${run.detailQueue.length + 1} to go (${step.title}). Keep this page open.`
     );
     // Marked while it is being read. Finding the mark on arrival means Safari
     // crashed on this page last time and loaded it again: a class goes to the
@@ -335,8 +343,12 @@
       run.crashes = (run.crashes || 0) + 1;
       if (step.kind === "class" && !step.second) run.queue.push({ kind: "class", classId: step.classId, title: step.title, url: step.url, second: true });
       else if (step.kind === "class") {
-        result(run, who.id).classes.push({ title: step.title, items: 0, state: "bad" });
+        result(run, who.id).classes.push({ classId: step.classId, title: step.title, items: 0, state: "bad" });
         run.done += 1;
+      } else {
+        // One crash among the assignments ends them: grades matter more.
+        run.detailsCut = true;
+        run.detailQueue = [];
       }
       return nextStep(run);
     }
@@ -359,19 +371,20 @@
     if (!good && !empty && step.tries < MAX_TRIES - 1) return again(run);
     if (good && !(await store(run, capture("classroom", 2, url, run.account.index, page, who.id)))) return undefined;
     if (step.kind === "class") {
-      result(run, who.id).classes.push({ title: step.title, items: good ? items : 0, marked: good ? doneCount(page.text) : 0, state: good ? "ok" : empty ? "empty" : "bad" });
+      result(run, who.id).classes.push({ classId: step.classId, title: step.title, items: good ? items : 0, marked: good ? doneCount(page.text) : 0, state: good ? "ok" : empty ? "empty" : "bad" });
       run.done += 1;
       if (good && run.details) {
         const now = Date.now();
         const fresh = page.detailLinks.filter((l) => !(l.href in run.opened)).slice(0, MAX_DETAILS_PER_CLASS);
         for (const l of fresh) run.opened[l.href] = now;
-        run.queue.unshift(...fresh.map((l) => ({ kind: "detail", title: step.title, url: l.href })));
+        run.detailQueue.push(...fresh.map((l) => ({ kind: "detail", title: step.title, url: l.href })));
       }
     }
     run.bad = good || empty ? 0 : run.bad + 1;
     if (run.bad >= MAX_BAD_IN_A_ROW) {
       run.trouble = "classroom";
       run.queue = [];
+      run.detailQueue = [];
     }
     return nextStep(run);
   }
@@ -482,7 +495,7 @@
       if (isAskedFor(run.step)) return void (await (run.step.kind === "home" ? readHome(run) : readClass(run)));
       if (run.step.tries < MAX_TRIES) return void (await again(run));
       if (run.step.kind === "class") {
-        result(run, run.account.id).classes.push({ title: run.step.title, items: 0, state: "bad" });
+        result(run, run.account.id).classes.push({ classId: run.step.classId, title: run.step.title, items: 0, state: "bad" });
         run.done += 1;
       }
       return void (await (run.step.kind === "home" ? nextAccount(run) : nextStep(run)));
