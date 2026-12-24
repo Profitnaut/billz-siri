@@ -165,7 +165,7 @@
         const ids = boxes.filter((b) => b.box.checked).map((b) => b.s.id);
         if (!ids.length) throw new Error("Choose at least one child.");
         await askFor(["https://classroom.google.com", ...(genesis ? [genesis] : []), API]);
-        await S.drop(await S.captures());
+        await S.dropAll();
         await S.set(S.CHOSEN, ids);
         const known = await S.get(S.KNOWN, {});
         const first = ids.map((id) => known[id]).find(Number.isInteger) || 0;
@@ -185,7 +185,7 @@
           await schoolz("/capture-devices/self/revoke", {}, auth.key);
         } finally {
           await S.remove([S.AUTH, S.RUN]);
-          await S.drop(await S.captures());
+          await S.dropAll();
         }
         await render();
       }, "plain")
@@ -242,7 +242,7 @@
         doubtful = true;
         nodes.push(p("None of this work shows as done, which looks wrong. Don't send it: this phone's Classroom page may leave that out, and schoolz would mark finished work as not done.", "bad"));
       }
-      if (!r.found) nodes.push(p("Their Google Classroom account wasn't found in this Safari.", "bad"));
+      if (!r.found && !r.classes.length) nodes.push(p("Their Google Classroom account wasn't found in this Safari.", "bad"));
       else if (!r.classes.length) nodes.push(p(`Classroom opened, but no classes were found. Links seen: ${(r.shapes || []).join(", ") || "none"}`, "bad"));
       nodes.push(el("ul", {}, ...rows.map(([a, b, bad]) => el("li", {}, el("span", { textContent: a }), el("span", { textContent: b, className: bad ? "bad" : "" })))));
     }
@@ -252,7 +252,7 @@
         ? button(doubtful ? "Send it anyway" : "Send to schoolz", (b) => send(run, b), doubtful ? "plain" : "")
         : p("There's nothing to send."),
       button(waiting.length ? "Throw it away and start again" : "Start again", async () => {
-        await S.drop(await S.captures());
+        await S.dropAll();
         await S.remove(S.RUN);
         await render();
       }, "plain")
@@ -262,7 +262,11 @@
 
   // A Google account whose name matched no child, or more than one.
   function questions(run) {
-    return run.asks.flatMap((ask) => {
+    // Only worth asking while a chosen child's account is still missing: with
+    // everyone found, the other account is most likely the parent's own.
+    const missing = run.children.some((c) => c.chosen && !(run.results[c.id] && run.results[c.id].found));
+    const asks = missing ? run.asks.filter((a) => a.email && a.name) : [];
+    return asks.flatMap((ask) => {
       const answer = async (value) => {
         await S.set(S.PICKS, { ...(await S.get(S.PICKS, {})), [ask.email]: value });
         await S.set(S.RUN, { ...run, asks: run.asks.filter((a) => a !== ask), answered: true });

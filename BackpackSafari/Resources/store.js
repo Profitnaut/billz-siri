@@ -11,19 +11,43 @@
   const CHOSEN = "chosen"; // [studentId], the children last updated from this phone
   const CAPTURE = "cap:"; // one key per page read and not yet sent
 
-  const get = async (key, fallback) => {
-    const value = (await chrome.storage.local.get(key))[key];
-    return value === undefined ? fallback : value;
+  // Everything is kept as text this file makes and reads itself. Kept as
+  // objects, an update on a real iPhone came back with some fields missing
+  // (an account's name and email, whether a child was found), and a page with
+  // a field missing must never be sent.
+  const read = (text, fallback) => {
+    if (typeof text !== "string") return fallback; // nothing, or an older version's
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      return fallback;
+    }
   };
-  const set = (key, value) => chrome.storage.local.set({ [key]: value });
+  async function get(key, fallback) {
+    const value = (await chrome.storage.local.get(key))[key];
+    // An older version's connection to schoolz still works.
+    if (key === AUTH && value && typeof value.key === "string") return value;
+    return read(value, fallback);
+  }
+  async function set(key, value) {
+    const text = JSON.stringify(value);
+    await chrome.storage.local.set({ [key]: text });
+    if (key === RUN && (await chrome.storage.local.get(key))[key] !== text) throw new Error("Safari didn't save the update's place.");
+  }
   const remove = (keys) => chrome.storage.local.remove(keys);
 
+  const whole = (c) => Boolean(c && c.id && c.captured_at && c.source_url && c.adapter && c.status && c.reduced_text && c.reduced_text.length === c.char_count);
   async function captures() {
     const all = await chrome.storage.local.get(null);
-    return Object.keys(all).filter((k) => k.startsWith(CAPTURE)).map((k) => all[k]);
+    return Object.keys(all).filter((k) => k.startsWith(CAPTURE)).map((k) => read(all[k], null)).filter(whole);
   }
   const keep = (capture) => set(CAPTURE + capture.id, capture);
   const drop = (list) => remove(list.map((c) => CAPTURE + c.id));
+  // All of them, an older version's and any that didn't come back whole too.
+  async function dropAll() {
+    const all = await chrome.storage.local.get(null);
+    await remove(Object.keys(all).filter((k) => k.startsWith(CAPTURE)));
+  }
 
-  global.BackpackStore = { RUN, AUTH, CONNECT, PICKS, KNOWN, CHOSEN, get, set, remove, captures, keep, drop };
+  global.BackpackStore = { RUN, AUTH, CONNECT, PICKS, KNOWN, CHOSEN, get, set, remove, captures, keep, drop, dropAll };
 })(globalThis);
