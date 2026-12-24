@@ -31,3 +31,9 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
+      - name: The Safari extension is inside the app
+        run: |
+          ext=$(find ~/Library/Developer/Xcode/DerivedData -path '*Debug-iphonesimulator/BillzSiri.app/PlugIns/BackpackSafari.appex' | head -1)
+          for f in manifest.json popup.html popup.css popup.js page-check.js core-reduce.js reducer.js genesis-reducer.js; do
+            [ -f "$ext/$f" ] || { echo "::error::$f is missing from the extension"; exit 1; }
+          done

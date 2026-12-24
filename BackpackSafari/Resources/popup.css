@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; }
+body { font: 17px/1.4 -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; min-width: 300px; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+button { font: inherit; font-weight: 600; width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: #0f766e; color: #fff; }
+button:disabled { opacity: .6; }
+#verdict { font-weight: 600; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; font-size: 15px; margin: 0; }
+dt, dd { margin: 0; }
+dd { text-align: right; }

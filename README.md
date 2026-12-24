@@ -28,6 +28,14 @@ in the Shortcuts app.
 - Each action asks for Face ID on a locked phone.
 - Revoke the app in billz under Admin › MCP logins.
 
+## Backpack Capture in Safari (test)
+
+`BackpackSafari/` is a Safari extension that ships inside the app. For now it only checks
+whether iPhone Safari can read a Classroom or Genesis page: it shows counts, and saves and
+sends nothing. It can read a page only when you tap it there (`activeTab`). Turn it on in
+Settings › Apps › Safari › Extensions. The three page readers are copied from Backpack
+Capture with their comments removed.
+
 ## First-time setup (after the Apple Developer membership is approved)
 
 1. **Agreements.** At appstoreconnect.apple.com, accept the agreements it shows.

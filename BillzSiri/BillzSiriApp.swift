@@ -52,6 +52,12 @@ struct ContentView: View {
                     ForEach(Self.phrases, id: \.self) { Text("\u{201C}\($0)\u{201D}") }
                     SiriTipView(intent: ComingUp())
                 }
+                Section("Backpack Capture in Safari (test)") {
+                    Text("Turn it on in Settings › Apps › Safari › Extensions › Backpack Capture. Then open Classroom or Genesis in Safari, tap the button by the address, and choose Backpack Capture.")
+                        .font(.callout)
+                    Text("It counts what it can read on the page. Nothing is saved or sent.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Section {
                     Text("Siri asks for the words, the to-do or the thing after you say the phrase. Each one asks for Face ID when the phone is locked.")
                         .font(.footnote).foregroundStyle(.secondary)

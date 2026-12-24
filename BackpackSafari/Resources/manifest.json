@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Backpack Capture",
+  "version": "0.1",
+  "description": "Checks whether this iPhone's Safari can read a Classroom or Genesis page. Sends nothing.",
+  "icons": { "48": "icon48.png", "128": "icon128.png" },
+  "action": { "default_title": "Backpack Capture", "default_popup": "popup.html", "default_icon": { "48": "icon48.png" } },
+  "permissions": ["activeTab", "scripting"]
+}
