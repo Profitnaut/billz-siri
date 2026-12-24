@@ -122,26 +122,24 @@
 
   const itemCount = () => new Set([...document.querySelectorAll("[data-stream-item-id]")].map((e) => e.getAttribute("data-stream-item-id"))).size;
 
-  // Read only once it has stopped growing: a half-loaded class would look as
-  // though its other work were gone.
+  // Kept only once it has stopped growing: a half-loaded class would look as
+  // though its other work were gone. The page is turned into text once, at the
+  // end: Classroom alone is near what an iPhone gives a page, and doing that
+  // on every look is what a phone has least room for.
   async function readClassroom(url) {
-    await settled(750, 10000);
-    let page = null;
+    const R = globalThis.BackpackReducer;
+    await settled(750, 8000);
     let steady = false;
     let items = -1;
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 5 && !steady; i++) {
       await scrollThrough();
-      await settled(750, 10000);
+      await settled(500, 5000);
       await visible();
       const now = itemCount();
-      page = globalThis.BackpackReducer.reduce(document.body, { url });
-      if (page.loginWall) break;
-      steady = now === items && page.viewReady && !document.hidden;
-      if (steady) break;
+      steady = now === items && R.otherClassViews(document.body, url).ready;
       items = now;
-      await pause(500);
     }
-    return { page, steady, items };
+    return { page: R.reduce(document.body, { url }), steady, items };
   }
 
   async function readGenesis() {
@@ -223,7 +221,9 @@
     run.seq += 1;
     run.touchedAt = Date.now();
     await S.set(S.RUN, run);
-    location.assign(run.step.url);
+    // Not assign: Safari keeps a page you can go back to in memory, and a few
+    // Classroom pages kept that way are enough to crash the next one.
+    location.replace(run.step.url);
   }
 
   async function finish(run, status) {
@@ -328,8 +328,27 @@
         ? `Reading ${who.first_name}'s classes: ${run.done + 1} of ${run.total}. Keep this page open.`
         : `Reading ${step.title}: assignment details. Keep this page open.`
     );
+    // Marked while it is being read. Finding the mark on arrival means Safari
+    // crashed on this page last time and loaded it again: a class goes to the
+    // end of the line for one more try, and reading carries on without it.
+    if (step.reading) {
+      run.crashes = (run.crashes || 0) + 1;
+      if (step.kind === "class" && !step.second) run.queue.push({ kind: "class", classId: step.classId, title: step.title, url: step.url, second: true });
+      else if (step.kind === "class") {
+        result(run, who.id).classes.push({ title: step.title, items: 0, state: "bad" });
+        run.done += 1;
+      }
+      return nextStep(run);
+    }
+    step.reading = true;
+    if (!(await current(run))) return undefined;
+    await S.set(S.RUN, run);
     const { page, steady, items } = await readClassroom(url);
-    if (page.loginWall) return waitForSignin("Google Classroom", []);
+    if (page.loginWall) {
+      step.reading = false;
+      if (await current(run)) await S.set(S.RUN, run);
+      return waitForSignin("Google Classroom", []);
+    }
     if (page.needsRefresh && onScreen(REFRESH) && step.tries < MAX_TRIES - 1) return again(run);
     const account = A.accountFromText(page.text);
     const rightAccount = !account || account.email === run.account.email;
@@ -434,7 +453,7 @@
   // ---- finding the way back ----
   async function again(run) {
     const { step } = run;
-    return open(run, { ...step, tries: step.tries + 1 });
+    return open(run, { ...step, reading: false, tries: step.tries + 1 });
   }
 
   function waitForSignin(site, more) {

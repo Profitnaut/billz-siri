@@ -229,6 +229,7 @@
     const nodes = [];
     let doubtful = false;
     if (run.status === "full") nodes.push(p("This phone ran out of room partway. Send this, then start again for the rest.", "bad"));
+    if (run.crashes) nodes.push(p(`Safari crashed on ${plural(run.crashes, "page")} along the way. Classes that didn't make it say "Couldn't read".`, "small"));
     if (run.trouble === "classroom") nodes.push(p("Classroom stopped answering partway, so some classes weren't read.", "bad"));
     if (run.trouble === "genesis") nodes.push(p("Genesis stopped answering partway, so some grades weren't read.", "bad"));
     for (const c of run.children.filter((k) => k.chosen)) {
